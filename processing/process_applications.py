@@ -1,11 +1,9 @@
-import sqlite3
 import json
-from pathlib import Path
 from datetime import datetime
 
-DB_PATH = Path("db/database.sqlite")
+from db import connect
 
-MAX_GAP_DAYS = 45  # separa reaplicações para o mesmo job
+MAX_GAP_DAYS = 45  # separates reapplications for the same job
 
 
 # ---------- Helpers ----------
@@ -34,7 +32,7 @@ def norm(value):
 # ---------- Main ----------
 
 def aggregate_applications():
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -51,6 +49,7 @@ def aggregate_applications():
 
     applications = {}
     last_seen = {}
+    current_bucket = {}
 
     for message_id, company, position, work_type, event_type, date_raw in rows:
         event_date = parse_date(date_raw)
@@ -64,7 +63,7 @@ def aggregate_applications():
             "date": event_date.isoformat()
         }
 
-        # -------- chave de agrupamento --------
+        # -------- grouping key --------
 
         if not can_group(company, position):
             key = f"single::{message_id}"
@@ -73,18 +72,19 @@ def aggregate_applications():
         else:
             base_key = (norm(company), norm(position))
 
+            # A gap of MAX_GAP_DAYS or more starts a new application; later events stay in it
             if base_key not in last_seen:
-                bucket = 0
-            else:
-                gap_days = (event_date - last_seen[base_key]).days
-                bucket = gap_days // MAX_GAP_DAYS
+                current_bucket[base_key] = 0
+            elif (event_date - last_seen[base_key]).days >= MAX_GAP_DAYS:
+                current_bucket[base_key] += 1
+            bucket = current_bucket[base_key]
 
             key = (*base_key, bucket)
             group_reason = "company_position_timebucket"
 
             last_seen[base_key] = event_date
 
-        # -------- criar candidatura --------
+        # -------- create application --------
 
         if key not in applications:
             applications[key] = {
@@ -109,32 +109,18 @@ def aggregate_applications():
         app["first_date"] = min(app["first_date"], event_date.isoformat())
         app["last_date"] = max(app["last_date"], event_date.isoformat())
 
-        # -------- status final --------
+        # -------- final status --------
 
         if event_type == "rejection":
             app["status"] = "rejected"
         elif event_type == "offer":
             app["status"] = "offered"
-        elif event_type == "interview" and app["status"] is None:
+        elif event_type == "interview" and app["status"] in (None, "applied"):
             app["status"] = "in progress"
         elif event_type == "application" and app["status"] is None:
             app["status"] = "applied"
 
-    # ---------- Persistência ----------
-
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS applications (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            company TEXT,
-            position TEXT,
-            work_type TEXT,
-            first_date TEXT,
-            last_date TEXT,
-            status TEXT,
-            events_json TEXT,
-            group_reason TEXT
-        )
-    """)
+    # ---------- Persistence ----------
 
     cursor.execute("DELETE FROM applications")
 

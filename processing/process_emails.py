@@ -1,14 +1,10 @@
-import sqlite3
-from pathlib import Path
 from time import time
 
 from ai.extractor import extract_event
-
-#DB_PATH = Path("db/database.sqlite")
-DB_PATH = Path("db/database2.sqlite")
+from db import connect
 
 BATCH_SIZE = 20
-MAX_EMAIL_SECONDS = 300  # ⏱️ limite por email
+MAX_EMAIL_SECONDS = 300  # ⏱️ limit per email
 
 
 def safe_str(value):
@@ -20,7 +16,7 @@ def safe_str(value):
 
 
 def process_emails():
-    conn = sqlite3.connect(DB_PATH)
+    conn = connect()
     cursor = conn.cursor()
 
     cursor.execute("""
@@ -49,7 +45,12 @@ def process_emails():
                 print(f"➡️ Processing email {message_id}")
                 result = extract_event(full_text)
 
-                if result and result.get("is_job_related"):
+                # None means the model returned invalid JSON: leave the email for the next run
+                if result is None:
+                    print(f"⚠️ No usable answer for email {message_id}, will retry next run")
+                    continue
+
+                if result.get("is_job_related"):
                     cursor.execute("""
                         INSERT INTO email_events
                         (message_id, company, position, work_type, event_type, confidence, date)
@@ -64,16 +65,16 @@ def process_emails():
                         email_date
                     ))
 
-            except Exception as e:
-                print(f"⚠️ Error processing email {message_id}: {e}")
-
-            finally:
-                # Marca SEMPRE como processado (mesmo em erro)
                 cursor.execute("""
                     UPDATE raw_emails
                     SET processed = 1
                     WHERE message_id = ?
                 """, (message_id,))
+
+            except Exception as e:
+                # Not marked processed, so a failed email (e.g. Ollama not running) is retried next run
+                print(f"⚠️ Error processing email {message_id}, will retry next run: {e}")
+                continue
 
             elapsed = time() - start_email
 

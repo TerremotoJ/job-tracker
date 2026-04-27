@@ -2,12 +2,11 @@ import sqlite3
 import pandas as pd
 import streamlit as st
 import plotly.express as px
-from pathlib import Path
+
+from db import connect
 
 # --- Configuration ---
 st.set_page_config(page_title="Job Tracker", page_icon="💼", layout="wide")
-
-DB_PATH = Path("db/database.sqlite")
 
 # --- Custom Styling ---
 st.markdown("""
@@ -43,9 +42,14 @@ st.markdown("""
 def load_data() -> pd.DataFrame:
     """Loads application data from the SQLite database."""
     try:
-        with sqlite3.connect(DB_PATH) as conn:
-            df = pd.read_sql_query("SELECT * FROM email_events", conn)
-        return df
+        conn = connect()
+        try:
+            return pd.read_sql_query(
+                "SELECT company, position, work_type, status, first_date, last_date FROM applications",
+                conn,
+            )
+        finally:
+            conn.close()
     except sqlite3.Error as e:
         st.error(f"Database error: {e}")
         return pd.DataFrame()

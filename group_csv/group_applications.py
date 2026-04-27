@@ -11,7 +11,7 @@ MODEL_NAME = "qwen2.5:7b-instruct"
 INPUT_CSV = Path("group_csv/job_tracker_1.csv")
 OUTPUT_CSV = Path("group_csv/email_events_ai.csv")
 
-MAX_UNKNOWN_DAYS = 14  # janela máxima para unknowns
+MAX_UNKNOWN_DAYS = 14  # max window for unknowns
 
 SYSTEM_PROMPT = """
 You analyze job application email records.
@@ -80,7 +80,7 @@ def dates_close(records):
 def main():
     rows = []
 
-    # Ler CSV
+    # Read CSV
     with open(INPUT_CSV, newline="", encoding="latin1") as f:
         reader = csv.DictReader(f, delimiter=";")
         reader.fieldnames = [name.strip().lower() for name in reader.fieldnames]
@@ -106,7 +106,7 @@ def main():
 
         added_rows = set()
 
-        # 1️⃣ posições conhecidas
+        # 1️⃣ known positions
         for position, group in by_position.items():
             if position != "unknown" and len(group) > 1:
                 result = ask_ai(group)
@@ -133,7 +133,7 @@ def main():
                 output_rows.append(r)
                 added_rows.add(id(r))
 
-        # ✅ Adiciona linhas restantes que não passaram pelo AI
+        # ✅ Add remaining rows that didn't go through AI
         for r in records:
             if id(r) not in added_rows:
                 r["ai_group_id"] = ""
@@ -142,7 +142,7 @@ def main():
                 r["ai_reason"] = "Not processed by AI (single or unknown position)"
                 output_rows.append(r)
 
-    # Escrever CSV final
+    # Write final CSV
         with open(OUTPUT_CSV, "w", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=output_rows[0].keys(), delimiter=";")
             writer.writeheader()

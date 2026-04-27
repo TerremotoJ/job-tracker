@@ -1,5 +1,4 @@
 import base64
-import sqlite3
 import os
 import pickle
 from pathlib import Path
@@ -10,6 +9,8 @@ from googleapiclient.discovery import build
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
 
+from db import DB_PATH, connect
+
 load_dotenv()
 
 SCOPES = ["https://www.googleapis.com/auth/gmail.readonly"]
@@ -17,7 +18,6 @@ QUERY = "after:2025/02/01"
 
 ACCOUNTS = [
     {
-        "db_path": Path("db/database.sqlite"),
         "token_path": Path("config/token.pickle"),
         "client_config": {
             "installed": {
@@ -32,7 +32,6 @@ ACCOUNTS = [
         }
     },
     {
-        "db_path": Path("db/database2.sqlite"),
         "token_path": Path("config/token2.pickle"),
         "client_config": {
             "installed": {
@@ -50,29 +49,9 @@ ACCOUNTS = [
 
 
 def fetch_emails(account):
-    print(f"🔄 Starting email fetch for DB: {account['db_path']}")
+    print(f"🔄 Starting email fetch into {DB_PATH}")
     service = get_gmail_service(account)
-    
-    # Ensure DB directory exists
-    account['db_path'].parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(account['db_path'])
-
-    # Create table if not exists just in case
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS raw_emails (
-            message_id TEXT PRIMARY KEY,
-            thread_id TEXT,
-            sender TEXT,
-            subject TEXT,
-            date TEXT,
-            body TEXT,
-            processed INTEGER DEFAULT 0,
-            rfc_message_id TEXT,
-            gmail_link TEXT
-        )
-    """)
-    conn.commit()
+    conn = connect()
 
     total = 0
     page_token = None

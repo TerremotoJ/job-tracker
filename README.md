@@ -1,75 +1,65 @@
-# 💼 AI-Powered Job Application Tracker
+# Job Application Tracker
 
-An automated, AI-driven pipeline that connects to your Gmail, extracts job application events (applications, interviews, rejections, offers) using local LLMs, and visualizes your job search journey in a beautifully designed Streamlit dashboard.
+A Python tool that reads my job-search emails from Gmail, uses a local LLM (Qwen2.5 on Ollama) to pull out the company, role and stage of each application, and tracks every application in SQLite with a small Streamlit dashboard.
 
-## ✨ Features
+Email text is processed on my own machine: nothing is sent to a hosted AI service.
 
-- **📩 Automated Email Ingestion**: Connects securely to the Gmail API to fetch job-related emails.
-- **🤖 Local AI Extraction**: Utilizes local LLMs (via Ollama and Qwen2.5) to parse unstructured email bodies and extract structured data (Company, Position, Status).
-- **⚙️ Data Pipeline & Grouping**: Intelligently groups multiple emails belonging to the same application thread, preventing duplicates.
-- **📊 Interactive Dashboard**: A sleek Streamlit dashboard using custom CSS and Plotly for deep insights into your application conversion rates, timelines, and response times.
-- **🔒 Privacy First**: All LLM processing happens locally. Sensitive data (emails, tokens) are excluded from version control.
+## How it works
 
-## 📂 Project Structure
+1. **Fetch** (`gmail/fetch_emails.py`): reads emails through the Gmail API with the read-only scope, for one or two accounts, and stores them in SQLite. Emails already stored are skipped.
+2. **Extract** (`processing/process_emails.py`): sends each new email to Qwen2.5 on Ollama, which returns JSON with company, position, work type and event type (application, interview, rejection, offer) in English or Portuguese. An email is only marked as processed once the model has answered, so failures are retried on the next run.
+3. **Group** (`processing/process_applications.py`): groups the events into applications by company and position. A gap of 45 days or more starts a new application, so a reapplication is tracked separately. Each application keeps its latest status.
+4. **Dashboard** (`dashboard.py`): shows totals by status, a status chart, applications over time, time to last contact and a table of every application.
+
+All scripts share one database, `db/database.sqlite`.
+
+## Project structure
 
 ```text
-├── ai/                 # AI extraction logic and LLM prompts
-├── config/             # Environment configs and OAuth tokens
-├── db/                 # SQLite database and initialization scripts
-├── exports/            # Utility scripts to export DB to CSV
-├── gmail/              # Gmail API integration and fetching scripts
-├── processing/         # Data pipeline to process and aggregate events
+├── ai/                 # Prompt and extraction call to the local model
+├── db/                 # Database location and schema
+├── exports/            # Exports every table to CSV
+├── gmail/              # Gmail API fetching
+├── group_csv/          # Experiment: LLM-judged grouping over a CSV export
+├── processing/         # Extraction and grouping steps
 ├── .env.example        # Environment variables template
-├── dashboard.py        # Streamlit web application
-└── requirements.txt    # Python dependencies
+├── dashboard.py        # Streamlit dashboard
+└── requirements.txt
 ```
 
-## 🚀 Getting Started
+## Getting started
 
-### 1. Prerequisites
-- Python 3.9+
-- [Ollama](https://ollama.ai/) installed locally with the `qwen2.5:7b-instruct` model pulled (`ollama run qwen2.5:7b-instruct`).
-- A Google Cloud Project with the Gmail API enabled and OAuth 2.0 Client credentials.
+### Prerequisites
+- Python 3.10+
+- [Ollama](https://ollama.com/) running locally with the model pulled: `ollama pull qwen2.5:7b-instruct`
+- A Google Cloud project with the Gmail API enabled and an OAuth 2.0 client (desktop app)
 
-### 2. Installation
-
-Clone the repository and install dependencies:
+### Install
 ```bash
-git clone https://github.com/yourusername/job-tracker.git
+git clone https://github.com/TerremotoJ/job-tracker.git
 cd job-tracker
 pip install -r requirements.txt
+cp .env.example .env
 ```
+Fill in `.env` with your OAuth client details. The second account is optional.
 
-### 3. Configuration
-1. Copy the environment template:
-   ```bash
-   cp .env.example .env
-   ```
-2. Fill in your `.env` file with your Google Cloud credentials.
-
-### 4. Running the Pipeline
-Run the data ingestion and processing pipeline in order:
-
+### Run
+From the repository root:
 ```bash
-# 1. Fetch recent emails from Gmail
+python -m db.init_db
 python -m gmail.fetch_emails
-
-# 2. Process raw emails with local AI to extract events
 python -m processing.process_emails
-
-# 3. Aggregate individual events into unified applications
 python -m processing.process_applications
-```
-
-### 5. Launch the Dashboard
-Start the interactive Streamlit dashboard:
-```bash
 streamlit run dashboard.py
 ```
 
-## 🛠️ Technology Stack
-- **Backend/Pipeline**: Python, SQLite3
-- **AI/LLM**: Ollama, Qwen2.5 (Local Execution)
-- **APIs**: Google Gmail API
-- **Frontend/Data Viz**: Streamlit, Plotly, Pandas
+To export every table to `exports/`:
+```bash
+python -m exports.export_csv
+```
 
+## Privacy
+
+- OAuth credentials live in `.env`, and the OAuth tokens, CSV exports and the database are excluded from git.
+- The Gmail scope is read-only, so the tool cannot change or send mail.
+- Database writes use parameterised queries.
