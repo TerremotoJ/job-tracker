@@ -1,0 +1,14 @@
+
+.env
+config/*.json
+
+*.pickle
+config/*.pickle
+*.csv
+db/*.sqlite
+
+__pycache__/
+.venv/
+*.xlsx
+*.xls
+*.db
